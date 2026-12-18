@@ -327,19 +327,170 @@ function showResults(results) {
     state.lastResults = results;
 }
 
-// ===== مشاركة النتيجة =====
-function shareWhatsApp() {
+// ===== مشاركة النتيجة بصورة (Canvas) =====
+// ملاحظة: رابط wa.me لا يقبل إرفاق صورة مباشرة من الكود، لذلك نُولّد صورة
+// النتيجة ونشاركها كملف عند الإمكان (Web Share API على الموبايل)، وإلا
+// ننزّل الصورة ونفتح واتساب بالنص ليُرفقها المستخدم بنفسه.
+const SHARE_CONFIG = {
+    subject: 'اختبار علم نفس تعليمي - سكشن 3',
+    slug: 'educational-psychology',
+    bg: '#0a0a0f', accent: '#6c5ce7', accent2: '#a29bfe',
+    text: '#ffffff', muted: '#a0a0b0', good: '#2ee6a8', bad: '#ff6b81',
+    font: "'Cairo', sans-serif"
+};
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+}
+
+function fitFont(ctx, text, maxWidth, startSize, weight, family) {
+    let size = startSize;
+    ctx.font = `${weight} ${size}px ${family}`;
+    while (ctx.measureText(text).width > maxWidth && size > 18) {
+        size -= 4;
+        ctx.font = `${weight} ${size}px ${family}`;
+    }
+    return size;
+}
+
+// توليد صورة النتيجة (1200x630) وإرجاعها كـ Blob
+function generateResultImage(r) {
+    return new Promise((resolve, reject) => {
+        const c = SHARE_CONFIG;
+        const W = 1200, H = 630;
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+
+        // الخلفية وزخارف دائرية خفيفة
+        ctx.fillStyle = c.bg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = c.accent;
+        ctx.beginPath(); ctx.arc(1080, 30, 190, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(60, 610, 230, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // شريط علوي
+        ctx.fillStyle = c.accent;
+        ctx.fillRect(0, 0, W, 14);
+        ctx.fillStyle = c.accent2;
+        ctx.fillRect(0, 14, W * 0.4, 8);
+
+        // إطار البطاقة
+        roundRectPath(ctx, 30, 44, W - 60, H - 74, 28);
+        ctx.fillStyle = 'rgba(255,255,255,0.04)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.direction = 'rtl';
+
+        // العنوان
+        ctx.fillStyle = c.text;
+        fitFont(ctx, c.subject, 1000, 60, 800, c.font);
+        ctx.fillText(c.subject, W / 2, 128);
+
+        // تسمية النتيجة
+        ctx.fillStyle = c.muted;
+        ctx.font = `500 34px ${c.font}`;
+        ctx.fillText('نتيجة الاختبار', W / 2, 182);
+
+        // النسبة الكبيرة
+        ctx.fillStyle = c.accent2;
+        ctx.font = `800 138px ${c.font}`;
+        ctx.fillText(`${r.percentage}%`, W / 2, 312);
+
+        // صناديق الإحصاء: صحيح / خطأ / عدد الأسئلة
+        const stats = [
+            [String(r.correct), 'صحيح', c.good],
+            [String(r.wrong), 'خطأ', c.bad],
+            [String(r.total), 'عدد الأسئلة', c.accent]
+        ];
+        const boxW = 300, boxH = 118, gap = 24;
+        const startX = (W - (boxW * 3 + gap * 2)) / 2;
+        stats.forEach((s, i) => {
+            const x = startX + i * (boxW + gap);
+            roundRectPath(ctx, x, 345, boxW, boxH, 20);
+            ctx.fillStyle = 'rgba(255,255,255,0.06)';
+            ctx.fill();
+            ctx.fillStyle = s[2];
+            ctx.font = `800 54px ${c.font}`;
+            ctx.fillText(s[0], x + boxW / 2, 418);
+            ctx.fillStyle = c.muted;
+            ctx.font = `500 28px ${c.font}`;
+            ctx.fillText(s[1], x + boxW / 2, 450);
+        });
+
+        // بيانات المحاولة
+        const details = `المحاولة ${r.attemptNumber}  •  ${r.date}`;
+        ctx.fillStyle = c.muted;
+        fitFont(ctx, details, 1000, 30, 500, c.font);
+        ctx.fillText(details, W / 2, 516);
+
+        // التذييل
+        ctx.direction = 'ltr';
+        ctx.fillStyle = c.muted;
+        ctx.font = `500 26px ${c.font}`;
+        ctx.fillText('bebonaiem.dpdns.org', W / 2, 562);
+
+        canvas.toBlob(blob => {
+            if (blob) resolve(blob);
+            else reject(new Error('canvas.toBlob failed'));
+        }, 'image/png');
+    });
+}
+
+async function shareWhatsApp() {
     const r = state.lastResults;
     if (!r) return;
-    
-    const text = encodeURIComponent(
-        `اختبار علم نفس تعليمي - سكشن 3\n` +
+
+    const c = SHARE_CONFIG;
+    const plainText =
+        `${c.subject}\n` +
         `النتيجة: ${r.correct} صحيح / ${r.wrong} خطأ\n` +
         `النسبة: ${r.percentage}%\n` +
         `عدد الأسئلة: ${r.total}\n\n` +
-        `جرب الاختبار بنفسك!`
-    );
-    window.open(`https://wa.me/?text=${text}`, '_blank');
+        `جرب الاختبار بنفسك!`;
+
+    try {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        const blob = await generateResultImage(r);
+        const file = new File([blob], `result-${c.slug}.png`, { type: 'image/png' });
+
+        // موبايل/متصفح يدعم مشاركة الملفات: شارك الصورة مباشرة (تظهر في واتساب)
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: c.subject, text: plainText });
+            return;
+        }
+
+        // غير ذلك: نزّل الصورة ثم افتح واتساب بالنص لإرفاقها يدويًا
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        window.open(`https://wa.me/?text=${encodeURIComponent(plainText)}`, '_blank');
+    } catch (e) {
+        if (e && e.name === 'AbortError') return; // المستخدم ألغى نافذة المشاركة
+        window.open(`https://wa.me/?text=${encodeURIComponent(plainText)}`, '_blank');
+    }
 }
 
 // ===== حفظ المحاولة =====
