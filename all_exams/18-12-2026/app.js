@@ -463,8 +463,8 @@ function generateResultImage(r) {
     });
 }
 
-async function shareWhatsApp() {
-    const r = state.lastResults;
+async function shareWhatsApp(resultsOverride) {
+    const r = resultsOverride || state.lastResults;
     if (!r) return;
 
     const c = SHARE_CONFIG;
@@ -596,7 +596,18 @@ function showAttemptDetail(attemptNumber) {
     const attempt = attempts.find(a => a.attemptNumber === attemptNumber);
     
     if (!attempt) return;
-    
+
+    // حفظ بيانات هذه المحاولة لمشاركتها (صورة/واتساب) من صفحة التفاصيل
+    state.currentAttemptResult = {
+        correct: attempt.correct,
+        wrong: attempt.wrong,
+        total: attempt.total,
+        percentage: attempt.percentage,
+        attemptNumber: attempt.attemptNumber,
+        date: attempt.date,
+        isRandom: attempt.isRandom
+    };
+
     showPage('attemptDetail');
     
     document.getElementById('attempt-detail-title').textContent = `تفاصيل المحاولة ${attemptNumber}`;
@@ -750,6 +761,8 @@ function init() {
     // أزرار المشاركة
     document.getElementById('btn-share-whatsapp').addEventListener('click', shareWhatsApp);
     document.getElementById('btn-share-whatsapp2').addEventListener('click', shareWhatsApp);
+    document.getElementById('btn-share-whatsapp3').addEventListener('click', () => shareWhatsApp(state.currentAttemptResult));
+    document.getElementById('btn-share-whatsapp4').addEventListener('click', () => shareWhatsApp(state.currentAttemptResult));
     
     // أزرار المودال
     document.getElementById('confirm-ok').addEventListener('click', () => {
